@@ -138,3 +138,78 @@ async def test_final_retries_timeout_then_succeeds(monkeypatch: pytest.MonkeyPat
 
     assert transcript is _OK
     assert stt.calls == 2, "first call timed out, second succeeded"
+
+
+class TestLocalEngineBusyIsTransient:
+    """The same "zero silent drops" contract, for a LOCAL recognizer.
+
+    The classifier above reads an HTTP status, which a cloud provider always
+    has. ``faster-whisper`` has none: ctranslate2 is not thread-safe, so the
+    provider refuses a concurrent call with ``TranscribeBusy`` — documented in
+    fwhisper as "the caller treats this as a transient miss and re-polls"
+    (AP-24). With no status to read it fell through to "non-retryable", the
+    retry loop was skipped entirely, and the turn died with the "I didn't catch
+    that" apology while the model was busy for a fraction of a second.
+
+    Live 2026-08-04: the first host to run faster-whisper for UTTERANCES rather
+    than only for wake hit this on every single voice turn.
+    """
+
+    def test_transcribe_busy_is_classified_transient(self) -> None:
+        from jarvis.plugins.stt.fwhisper import TranscribeBusy
+        from jarvis.speech.pipeline import _is_transient_stt_error
+
+        assert _is_transient_stt_error(TranscribeBusy("in flight")) is True
+
+    def test_matching_is_by_name_so_no_plugin_import_is_needed(self) -> None:
+        """The speech layer must not import a plugin (8-layer rule), so the
+        check is by class NAME — which also means any local engine adopting the
+        same skip-and-re-poll contract inherits the retry."""
+        from jarvis.speech.pipeline import _is_transient_stt_error
+
+        class TranscribeBusy(Exception):  # unrelated to the plugin's class
+            pass
+
+        assert _is_transient_stt_error(TranscribeBusy("x")) is True
+
+    def test_a_genuine_local_failure_is_still_not_retried(self) -> None:
+        """Only the busy signal is transient — a real local error must still
+        reach the crossover instead of being retried into the same wall."""
+        from jarvis.speech.pipeline import _is_transient_stt_error
+
+        assert _is_transient_stt_error(RuntimeError("model file corrupt")) is False
+        assert _is_transient_stt_error(ValueError("bad compute type")) is False
+
+    def test_busy_backoff_outlasts_a_local_decode(self) -> None:
+        """Classifying busy as transient is not enough on its own.
+
+        Cancelling the asyncio task around a local decode does not stop the
+        ctranslate2 call inside ``to_thread``; the thread holds the inference
+        lock until it returns. Cloud backoff (0.4 s, 0.8 s) is shorter than a
+        local decode (~2.3 s for small/int8), so live on 2026-08-04 all three
+        retries landed INSIDE the same in-flight call — "attempt 1/3, 2/3, 3/3"
+        inside 1.2 s — and the turn was lost with a healthy recognizer.
+        """
+        from jarvis.plugins.stt.fwhisper import TranscribeBusy
+        from jarvis.speech.pipeline import _STT_FINAL_RETRIES, _stt_retry_delay
+
+        busy = TranscribeBusy("in flight")
+        delays = [_stt_retry_delay(busy, i) for i in range(_STT_FINAL_RETRIES)]
+        assert all(d >= 1.6 for d in delays), delays
+        # The window the retries span must cover a full local decode.
+        assert sum(delays) >= 2.3, delays
+
+    def test_cloud_backoff_is_unchanged(self) -> None:
+        """The local floor must not slow the cloud lane, where a fast retry is
+        the whole point of the exponential ramp."""
+        from jarvis.speech.pipeline import _stt_retry_delay
+
+        generic = RuntimeError("429")
+        assert [_stt_retry_delay(generic, i) for i in range(3)] == [0.4, 0.8, 1.6]
+
+    def test_server_requested_delay_still_wins_for_cloud(self) -> None:
+        from jarvis.speech.pipeline import _stt_retry_delay
+
+        exc = RuntimeError("429")
+        exc.retry_after = 0.2  # type: ignore[attr-defined]
+        assert _stt_retry_delay(exc, 0) == 0.2

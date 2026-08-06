@@ -567,6 +567,12 @@ _STT_FINAL_RETRIES: int = 2
 _STT_RETRY_BASE_S: float = 0.4
 _STT_RETRY_CAP_S: float = 2.0
 
+#: Floor for the wait after a LOCAL engine says "busy". It must outlast a whole
+#: local decode, because the lock is only released when that decode returns —
+#: measured 2.1-2.3 s for faster-whisper small/int8 on a 24-core CPU, and the
+#: cap above bounds the total either way.
+_STT_LOCAL_BUSY_FLOOR_S: float = 1.6
+
 # Hard ceiling on a single TTS playback. PortAudio's blocking ``stream.write``
 # waits for output-buffer room, and a flaky output device can make it (or a
 # stalled TTS chunk generator) block forever — observed live as a 10 s
@@ -649,7 +655,24 @@ def _stt_error_status(exc: BaseException) -> int | None:
 
 
 def _is_transient_stt_error(exc: BaseException) -> bool:
-    """True when an STT error is a recoverable rate-limit / gateway blip."""
+    """True when an STT error is a recoverable rate-limit / gateway blip.
+
+    A CLOUD recognizer signals "try again" with an HTTP status, which is all
+    this used to look at. A LOCAL one has no status to give: ctranslate2 is not
+    thread-safe, so ``FasterWhisperProvider`` refuses a concurrent call with
+    ``TranscribeBusy`` — documented there as "the caller treats this as a
+    transient miss and re-polls" (AP-24). Without a status it fell through to
+    "non-retryable", the retry loop was skipped, and the turn died with the
+    "I didn't catch that" phrase while the model was merely busy for a moment.
+    Live 2026-08-04, on the first host to run faster-whisper for utterances
+    rather than only for wake.
+
+    Matched by NAME, not by import: this module must not depend on a plugin
+    (the 8-layer rule), and any local engine that adopts the same
+    skip-and-re-poll contract inherits the retry for free.
+    """
+    if type(exc).__name__ == "TranscribeBusy":
+        return True
     return _stt_error_status(exc) in _STT_TRANSIENT_STATUS
 
 
@@ -772,6 +795,19 @@ def _stt_retry_delay(exc: BaseException | None, attempt: int) -> float:
     header silently fell through to blind backoff. The header read stays as the
     fallback for the providers that raise a plain ``httpx.HTTPStatusError``.
     """
+    # A LOCAL engine reporting itself busy is not a rate limit: the lock is held
+    # by an inference that is still RUNNING, and cancelling the asyncio task
+    # around it does not stop the ctranslate2 call inside ``to_thread`` — the
+    # thread keeps the lock until it finishes. Cloud backoff (0.4 s, 0.8 s) is
+    # far shorter than a local decode (~2.3 s for small/int8 on this class of
+    # CPU), so all three attempts landed inside the SAME in-flight call and the
+    # turn was lost anyway (live 2026-08-04: "attempt 1/3, 2/3, 3/3" inside
+    # 1.2 s). Wait out a decode instead of racing it.
+    if type(exc).__name__ == "TranscribeBusy":
+        return min(
+            _STT_RETRY_CAP_S,
+            max(_STT_LOCAL_BUSY_FLOOR_S, _STT_RETRY_BASE_S * (2 ** attempt)),
+        )
     requested = getattr(exc, "retry_after", None)
     if isinstance(requested, (int, float)) and not isinstance(requested, bool):
         return min(_STT_RETRY_CAP_S, max(0.0, float(requested)))
@@ -7365,7 +7401,10 @@ class SpeechPipeline:
                             source_layer="speech.pipeline",
                             session_id=session_id,
                             wake_keyword=wake_keyword,
-                            language="de",
+                            # No utterance exists yet, so there is nothing to
+                            # detect — resolve through the pin rather than
+                            # announcing every session as German.
+                            language=self._output_language(None, ""),
                         )
                     )
                     # A close accepted while a slow start subscriber runs must
@@ -13838,15 +13877,24 @@ class SpeechPipeline:
         except Exception as exc:  # noqa: BLE001
             log.warning("Brain-unavailable fallback speak failed: %s", exc)
 
-    async def _speak_stt_unavailable(self, lang: str = "de") -> None:
+    async def _speak_stt_unavailable(self, lang: str | None = None) -> None:
         """Zero-silent-drop (AD-OE6) for STT: say we couldn't transcribe the
         utterance instead of dropping back to LISTENING mute when
         ``_transcribe_final`` exhausted its retries (sustained cloud rate-limit
-        / outage). Mirrors ``_speak_brain_unavailable``. No transcript exists
-        yet, so there is no detected language — default to German (the user's
-        primary; runtime TTS auto-detects anyway). Failures here are swallowed:
-        the fallback must never itself crash the turn.
+        / outage). Mirrors ``_speak_brain_unavailable``.
+
+        No transcript exists yet, so there is no DETECTED language — but that is
+        not a licence to invent one. This used to default the parameter to "de",
+        which is the per-layer hardcoded default CLAUDE.md §1 forbids: a
+        Portuguese-pinned user whose microphone turn failed to transcribe was
+        answered in German, every time, because the caller has nothing to pass.
+        Resolve through the ONE authoritative resolver instead, so the live
+        ``brain.reply_language`` pin decides and an unpinned install falls back
+        to ``DEFAULT_LOCALE``. Failures here are swallowed: the fallback must
+        never itself crash the turn.
         """
+        if lang is None:
+            lang = self._output_language(None, "")
         picker_lang = _phrase_lang(lang)
         phrase = _STT_UNAVAILABLE_PHRASE[picker_lang]
         try:
@@ -14515,7 +14563,10 @@ class SpeechPipeline:
             event = SpeechSpoken(
                 source_layer="speech.pipeline",
                 text=text,
-                language=(language or "de"),
+                # Never a hardcoded locale: this rides out to the transcript and
+                # to every SpeechSpoken subscriber, so "de" here mislabels a
+                # Portuguese- or Spanish-pinned install's own speech.
+                language=(language or self._output_language(None, text)),
                 spoken_kind=kind,
                 detail=(detail or None),
                 voice=voice,
