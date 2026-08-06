@@ -280,9 +280,17 @@ def test_spawn_pools_convey_substance() -> None:
 
 
 def test_still_running_phrases_cover_all_languages() -> None:
-    """The heartbeat pool covers de/en/es with several distinct variants and
-    never claims completion (the mission is still in flight)."""
-    assert set(STILL_RUNNING_PHRASES) == {"de", "en", "es"}
+    """The heartbeat pool covers every supported reply language with several
+    distinct variants and never claims completion (the mission is in flight).
+
+    Derived from SUPPORTED_REPLY_LANGUAGES rather than a literal set, so adding
+    a language makes this test demand coverage instead of forbidding it.
+    """
+    from jarvis.brain.manager import SUPPORTED_REPLY_LANGUAGES
+
+    assert set(STILL_RUNNING_PHRASES) == {
+        c for c in SUPPORTED_REPLY_LANGUAGES if c != "auto"
+    }
     for lang, pool in STILL_RUNNING_PHRASES.items():
         assert len(pool) >= 4, f"too few heartbeat variants for {lang}"
         assert len(set(pool)) == len(pool)

@@ -48,7 +48,7 @@ DEFAULT_LOCALE = "en"
 
 #: The codes an explicit ``brain.reply_language`` pin may carry (``"auto"`` is
 #: deliberately absent — it means "no pin, mirror the input").
-_REPLY_PINS: frozenset[str] = frozenset({"de", "en", "es"})
+_REPLY_PINS: frozenset[str] = frozenset({"de", "en", "es", "pt"})
 
 #: A turn with at most this many word tokens is a "thin" turn — a one- or
 #: two-word interjection ("Now", "Stop now", "jetzt", a lone loanword). A thin
@@ -63,7 +63,12 @@ _TOKEN_RE = re.compile(r"\b[\w']+\b", re.UNICODE)
 # Strong script signals: umlauts/ß occur in German only; inverted punctuation  # i18n-allow: English comment; literal umlaut/ß characters named for illustration only
 # and accented vowels (minus the pan-European é) point to Spanish.
 _DE_SCRIPT_RE = re.compile(r"[äöüÄÖÜß]")  # i18n-allow: German-script detection regex, matched in logic (core of the language resolver)
-_ES_SCRIPT_RE = re.compile(r"[áíóúñÁÍÓÚÑ¿¡]")
+_ES_SCRIPT_RE = re.compile(r"[ñÑ¿¡]")
+# Merco pt-BR patch: tilde-a/tilde-o and c-cedilla occur in Portuguese but in
+# none of de/en/es. The shared acute vowels (a-i-o-u) were REMOVED from the
+# Spanish regex above: Portuguese uses them just as often ("só", "está"), so
+# they scored +2 for Spanish on every Portuguese sentence.
+_PT_SCRIPT_RE = re.compile(r"[ãõçâêôÃÕÇÂÊÔ]")
 
 # Function-word sets, kept mutually disjoint. Words common to more than one of
 # the three languages are excluded on purpose (see module docstring).
@@ -92,18 +97,51 @@ _EN_TOKENS: frozenset[str] = frozenset({
     "yesterday",
 })
 _ES_TOKENS: frozenset[str] = frozenset({
-    "el", "la", "los", "las", "un", "una", "unos", "unas", "qué", "que",
-    "cómo", "como", "cuándo", "cuando", "dónde", "donde", "quién", "quien",
-    "por", "favor", "para", "hace", "hacer", "hoy", "mañana", "ahora",
-    "está", "estás", "estoy", "tiempo", "gracias", "hola", "sí", "puedes",
-    "puedo", "quiero", "necesito", "dime", "dame", "abre", "muestra", "lee",
-    "escribe", "y", "pero", "con", "del", "al", "muy", "bien", "clima",
+    "el", "la", "los", "las", "un", "una", "unos", "unas", "qué",
+    "cómo", "cuándo", "cuando", "dónde", "donde", "quién", "quien",
+    "hace", "hacer", "hoy", "mañana", "ahora",
+    "estoy", "tiempo", "gracias", "hola", "sí", "puedes",
+    "puedo", "quiero", "necesito", "dime", "dame", "muestra", "lee",
+    "escribe", "y", "pero", "con", "del", "al", "muy", "bien",
+    # Restored reach after the pt-BR patch pulled the shared tokens out: an
+    # unaccented Spanish sentence ("Buenos dias, como estas?") was left with no
+    # scoring token at all and fell to "unknown". These have distinct Portuguese
+    # cognates ("bom/boa", "entendo", "diz", "noites", "ela", "ajuda"), so they
+    # are pure Spanish signal and keep the sets disjoint.
+    "bueno", "buena", "buenos", "buenas", "noches", "entiendo", "entiende",
+    "dice", "dices", "llamas", "llamo", "usted", "ustedes", "nosotros",
+    "ellos", "ella", "cierra", "ventana", "archivo", "correo", "ayuda",
+    "vacío", "cierto", "siempre", "también",
+})
+# Merco pt-BR patch. The set stays disjoint from the three above, per the
+# module doctrine — so the tokens Portuguese SHARES with Spanish ("que",
+# "como", "por", "para", "está", "estás", "abre", "favor", "clima") were
+# dropped from _ES_TOKENS rather than duplicated here. Without that, every
+# Portuguese sentence scored as Spanish and got answered in Spanish.
+_PT_TOKENS: frozenset[str] = frozenset({
+    "os", "uma", "umas", "nas", "ao", "aos", "pelo", "pela",
+    "num", "numa", "não", "sim", "você", "voce", "nós", "meu", "minha",
+    "sua", "é", "são", "estão", "estou", "foi", "temos", "quem", "onde",
+    "quando", "qual", "quais", "porquê", "muito", "bem", "hoje",
+    "amanhã", "ontem", "agora", "obrigado", "olá", "mostra", "mostre",
+    "leia", "escreva", "fala", "conta", "quero", "posso", "pode", "fazer",
+    "faz", "com", "sem", "mais", "isso", "isto", "aquilo", "vou", "vai",
+    "pra", "tempo",
+    # Everyday words a Brazilian actually opens with, plus the unaccented
+    # spellings a user types even though Whisper transcribes them accented.
+    # ("uns" was dropped above: it is also the German dative "uns", and a token
+    # shared with another set breaks the disjointness the scoring relies on.)
+    "bom", "boa", "bons", "boas", "oi", "tudo", "noite", "noites", "janela",
+    "arquivo", "ajuda", "escreve", "diz", "entendi", "entendo", "ela", "ele",
+    "eles", "elas", "seu", "dele", "dela", "vazio", "certo", "obrigada",
+    "nao", "sao", "tambem", "amanha", "ola", "voces", "vocês",
 })
 
 _SETS: tuple[tuple[str, frozenset[str]], ...] = (
     ("de", _DE_TOKENS),
     ("en", _EN_TOKENS),
     ("es", _ES_TOKENS),
+    ("pt", _PT_TOKENS),
 )
 
 # Whisper cloud APIs return language NAMES; local faster-whisper returns ISO
@@ -113,6 +151,11 @@ _TAG_TO_CODE: dict[str, str] = {
     "en": "en", "eng": "en", "english": "en", "englisch": "en",
     "es": "es", "spa": "es", "spanish": "es", "spanisch": "es",
     "espanol": "es", "español": "es", "castellano": "es",
+    # Merco pt-BR patch. Whisper reports "portuguese" (cloud) or "pt" (local
+    # faster-whisper); without these the tag it got RIGHT was mapped to
+    # "unknown" and discarded.
+    "pt": "pt", "por": "pt", "portuguese": "pt", "portugiesisch": "pt",
+    "portugues": "pt", "português": "pt", "brazilian": "pt",
 }
 
 
@@ -140,6 +183,8 @@ def detect_text_language(text: str) -> str:
         scores["de"] += 2
     if _ES_SCRIPT_RE.search(t):
         scores["es"] += 2
+    if _PT_SCRIPT_RE.search(t):
+        scores["pt"] += 2
     best_code, best = max(scores.items(), key=lambda kv: kv[1])
     if best == 0 or sum(1 for s in scores.values() if s == best) > 1:
         return "unknown"

@@ -20,7 +20,7 @@ language. The existing same-origin UI routes (``/api/settings/*``) are untouched
 from __future__ import annotations
 
 import logging
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -145,10 +145,22 @@ class PendingIdBody(BaseModel):
     pending_id: str = Field(..., min_length=1)
 
 
+#: The subset of reply languages the interface itself is translated into, read
+#: off the ``ui.language`` field so the two can never drift apart. A reply
+#: language outside it (currently "pt") switches what Jarvis SAYS without
+#: touching what the user SEES — there is no locale bundle to switch to.
+_UI_TRANSLATED_LANGUAGES: frozenset[str] = frozenset(
+    get_args(cfg_mod.UIConfig.model_fields["language"].annotation)
+)
+
+
 class LanguageBody(BaseModel):
     # Constrained so a bad value (e.g. "zh") is rejected with 422 at the boundary
     # instead of being written to jarvis.toml and silently normalised to "auto".
-    reply_language: Literal["auto", "de", "en", "es"]
+    # Kept in step with brain.SUPPORTED_REPLY_LANGUAGES by a parity test: a
+    # Literal needs its members at type-check time, and importing the brain
+    # manager here would put a heavy module on the boot path (AP-26).
+    reply_language: Literal["auto", "de", "en", "es", "pt"]
 
 
 class SecretBody(BaseModel):
@@ -284,16 +296,19 @@ async def reject_config(body: PendingIdBody, request: Request) -> dict[str, Any]
 
 @router.put("/language", dependencies=[Depends(require_control_key)])
 async def put_language(body: LanguageBody, request: Request) -> dict[str, Any]:
-    """Switch the language. A concrete code (de/en/es) sets BOTH the reply
-    language (what Jarvis speaks) AND the interface language (what the user
-    sees) so the whole experience switches; "auto" only affects replies (it
-    mirrors the input language). Both are SAFE -> applied immediately, and the
-    interface switches live in the open UI via the ConfigReloaded broadcast."""
+    """Switch the language. A code the interface is translated into (de/en/es)
+    sets BOTH the reply language (what Jarvis speaks) AND the interface language
+    (what the user sees) so the whole experience switches; "auto" only affects
+    replies (it mirrors the input language), and so does a reply-only code like
+    "pt" — ``ui.language`` has no locale bundle for it, and writing one would
+    leave the app showing untranslated keys. Both are SAFE -> applied
+    immediately, and the interface switches live in the open UI via the
+    ConfigReloaded broadcast."""
     store = _pending_store(request)
     result = _apply_config_write(
         store, "brain.reply_language", body.reply_language, "control-api language switch"
     )
-    if body.reply_language in ("de", "en", "es"):
+    if body.reply_language in _UI_TRANSLATED_LANGUAGES:
         ui = _apply_config_write(
             store, "ui.language", body.reply_language, "control-api language switch"
         )

@@ -384,6 +384,10 @@ _BRAIN_UNAVAILABLE_PHRASE: dict[str, str] = {
         "Lo siento, Alex — ahora mismo no puedo acceder a ninguno de mis "
         "modelos de lenguaje. Comprueba si tus proveedores aún tienen crédito."
     ),
+    "pt": (
+        "Desculpe — não consigo acessar nenhum dos meus modelos de "
+        "linguagem agora. Verifique se seus provedores ainda têm crédito."
+    ),
 }
 
 # AD-OE6 zero-silent-drop fallback for the *final* utterance STT. A cloud STT
@@ -399,6 +403,7 @@ _STT_UNAVAILABLE_PHRASE: dict[str, str] = {
     ),
     "en": "Sorry, I didn't catch that just now. Could you say it again?",
     "es": "Perdona, no te he entendido bien ahora mismo. ¿Puedes repetirlo, por favor?",
+    "pt": "Desculpe, não entendi o que você disse agora. Pode repetir, por favor?",
 }
 
 # Honest cross-family fallback when a requested duplex provider cannot open a
@@ -417,6 +422,10 @@ _REALTIME_UNAVAILABLE_PHRASE: dict[str, str] = {
     "es": (
         "La conexión en tiempo real no está disponible ahora mismo. "
         "Cambiaré esta sesión al sistema de voz clásico."
+    ),
+    "pt": (
+        "A conexão em tempo real não está disponível agora. "
+        "Vou mudar esta sessão para o sistema de voz clássico."
     ),
 }
 
@@ -449,12 +458,17 @@ _TIMEOUT_TOOL_STALL_PHRASE: dict[str, str] = {
     ),
     "en": "I couldn't get an answer in time. A tool I was waiting on didn't respond.",
     "es": "No pude obtener una respuesta a tiempo. Una herramienta que esperaba no respondió.",
+    "pt": (
+        "Não consegui uma resposta a tempo. Uma ferramenta que eu "
+        "esperava não respondeu."
+    ),
 }
 
 _TIMEOUT_NO_ANSWER_PHRASE: dict[str, str] = {
     "de": "Das konnte ich gerade nicht herausfinden.",
     "en": "I couldn't find that out just now.",
     "es": "No pude averiguar eso ahora mismo.",
+    "pt": "Não consegui descobrir isso agora.",
 }
 
 # AD-OE6 zero-silent-drop fallback for an ABANDONED incomplete utterance. When
@@ -469,6 +483,7 @@ _CLARIFY_QUESTION_PHRASE: dict[str, str] = {
     "de": "Wie meinst du das genau?",
     "en": "What do you mean exactly?",
     "es": "¿Qué quieres decir exactamente?",
+    "pt": "O que exatamente você quer dizer?",
 }
 
 # AD-OE6 confirmation for a SUCCESSFUL wordless desktop-action turn. When the
@@ -485,21 +500,22 @@ _ACTION_DONE_PHRASE: dict[str, str] = {
     "de": "Erledigt.",
     "en": "Done.",
     "es": "Listo.",
+    "pt": "Pronto.",
 }
 
 
-_PHRASE_LANGS: frozenset[str] = frozenset({"de", "en", "es"})
+_PHRASE_LANGS: frozenset[str] = frozenset({"de", "en", "es", "pt"})
 
 
 def _phrase_lang(lang: str | None) -> str:
-    """Normalize a detected-language tag to a canned-phrase key ("de"/"en"/"es").
+    """Normalize a detected-language tag to a canned-phrase key ("de"/"en"/"es"/"pt").
 
     The utterance language reaches the phrase pickers in two shapes: full
     language NAMES from the STT transcript (``(transcript.language or
     "en").lower()`` → ``"german"``/``"spanish"`` for Groq Whisper) and
     BCP-47-ish CODES ("de", "de-DE", "es-ES") from config pins / announcements.
     Both collapse through the canonical ``normalize_language_tag`` so every
-    supported language (de/en/es) selects its own phrase set; anything
+    supported language (de/en/es/pt) selects its own phrase set; anything
     unrecognised falls back to ``DEFAULT_LOCALE``. The pickers used to test
     ``lang.startswith("de")`` only — ``"german"`` does not start with "de", so
     every canned AD-OE6 fallback (clarify question, action-done ack,
@@ -507,8 +523,10 @@ def _phrase_lang(lang: str | None) -> str:
     ENGLISH to a German speaker, and the German variants were dead code (live
     bug 2026-06-09: "antwortet fast immer mit einer englischen
     Standardphrase"); a Spanish speaker hit the same trap until this normalizer
-    learned ``es`` (Runtime Output Language doctrine). The canned tables now
-    carry all three languages.
+    learned ``es``, and a Brazilian one until it learned ``pt`` — the pt tables
+    were added while this gate still listed three languages, so every one of
+    them was dead code (Runtime Output Language doctrine). The canned tables
+    carry all four languages.
     """
     code = normalize_language_tag(lang)
     return code if code in _PHRASE_LANGS else DEFAULT_LOCALE
@@ -14543,7 +14561,12 @@ class SpeechPipeline:
         },
     }
 
-    _BCP47: dict[str, str] = {"de": "de-DE", "en": "en-US", "es": "es-ES"}
+    # Merco pt-BR patch: without "pt" here the turn resolves to Portuguese but
+    # reaches the TTS with no language pin, so a multilingual voice is free to
+    # code-switch mid-sentence (the same defect the "es" entry was added for).
+    _BCP47: dict[str, str] = {
+        "de": "de-DE", "en": "en-US", "es": "es-ES", "pt": "pt-BR",
+    }
 
     @classmethod
     def _bcp47(cls, lang: object) -> str | None:

@@ -1493,6 +1493,8 @@ _EVIDENCE_UNFULFILLED_PHRASES: dict[str, str] = {
         "No pude obtener eso ahora mismo — la llamada a la herramienta no se "
         "completó. Avísame y lo intento de nuevo."
     ),
+    "pt": "Não consegui obter isso agora — a chamada da ferramenta não foi "
+        "concluída. É só falar que eu tento de novo.",
 }
 
 
@@ -1530,6 +1532,15 @@ _EVIDENCE_DOMAIN_LABELS: dict[str, dict[str, str]] = {
         "cloud": "tu facturación en la nube",
         "activity": "tu historial de actividad",
     },
+    "pt": {
+        "calendar": "sua agenda",
+        "email": "sua caixa de entrada",
+        "tasks": "suas tarefas",
+        "repos": "seus repositórios",
+        "deployments": "seus deploys",
+        "cloud": "sua cobrança na nuvem",
+        "activity": "seu histórico de atividades",
+    },
 }
 
 # Domain-aware variant of the unfulfilled phrase — same honesty contract (never
@@ -1548,6 +1559,8 @@ _EVIDENCE_UNFULFILLED_DOMAIN_PHRASES: dict[str, str] = {
         "No pude obtener {label} ahora mismo — el acceso no se completó. "
         "Avísame y lo intento de nuevo."
     ),
+    "pt": "Não consegui acessar {label} agora — o acesso não foi concluído. "
+        "É só falar que eu tento de novo.",
 }
 
 
@@ -1588,6 +1601,8 @@ _ACTION_UNFULFILLED_PHRASES: dict[str, dict[str, str]] = {
             "Todavía no he guardado ese contacto — dime los datos otra vez y lo "
             "añado."
         ),
+        "pt": "Ainda não salvei esse contato — me passe os dados mais uma vez "
+            "que eu adiciono.",
     },
     "wiki-ingest": {
         "de": (
@@ -1601,6 +1616,7 @@ _ACTION_UNFULFILLED_PHRASES: dict[str, dict[str, str]] = {
         "es": (
             "Todavía no lo he anotado en tu wiki — dímelo otra vez y lo escribo."
         ),
+        "pt": "Ainda não anotei isso na sua wiki — me diga de novo que eu escrevo.",
     },
 }
 # A write tool with no bespoke table reuses the contact wording's shape.
@@ -1777,9 +1793,15 @@ def _extract_leaked_tool_call(text: str) -> tuple[str, dict[str, Any]] | None:
 
 # Single source of truth for the reply-language vocabulary (Python ↔ REST ↔ TS).
 # "auto" = mirror the user's input language; the rest hard-pin that language.
-SUPPORTED_REPLY_LANGUAGES: tuple[str, ...] = ("auto", "de", "en", "es")
+SUPPORTED_REPLY_LANGUAGES: tuple[str, ...] = ("auto", "de", "en", "es", "pt")
 _REPLY_LANGS: frozenset[str] = frozenset(SUPPORTED_REPLY_LANGUAGES)
-_REPLY_LANG_NAMES: dict[str, str] = {"de": "German", "en": "English", "es": "Spanish"}
+# Merco pt-BR patch: the name here is interpolated verbatim into the MANDATORY
+# reply-language directive (_mandatory_lang_directive), so "Brazilian
+# Portuguese" is what actually pins the LLM's output language.
+_REPLY_LANG_NAMES: dict[str, str] = {
+    "de": "German", "en": "English", "es": "Spanish",
+    "pt": "Brazilian Portuguese",
+}
 
 # Spoken confirmation for a deterministic reply-language switch (the
 # voice_command_gate "language_switch" path). Keyed by target code and phrased
@@ -1790,6 +1812,7 @@ _LANG_SWITCH_CONFIRM: dict[str, str] = {
     "de": "Erledigt — ich antworte ab jetzt auf Deutsch.",
     "en": "Done — I'll reply in English from now on.",
     "es": "Listo — a partir de ahora respondo en español.",
+    "pt": "Pronto — de agora em diante eu respondo em português.",
     "auto": "Erledigt — ich passe meine Sprache ab jetzt automatisch deiner an.",
 }
 
@@ -1800,6 +1823,7 @@ _LANG_SWITCH_CONFIRM_SESSION: dict[str, str] = {
     "de": "Für diese Sitzung antworte ich auf Deutsch — dauerhaft speichern hat nicht geklappt.",
     "en": "For this session I'll reply in English — saving it permanently didn't work.",
     "es": "Por esta sesión responderé en español — no pude guardarlo de forma permanente.",
+    "pt": "Nesta sessão eu respondo em português — não consegui salvar isso de forma permanente.",
 }
 
 # Sub-agent (Heavy-Task worker) provider switch — the voice_command_gate
@@ -1829,6 +1853,7 @@ _SUBAGENT_SWITCH_CONFIRM: dict[str, str] = {
     "de": "Erledigt — dein Sub-Agent läuft ab der nächsten Mission auf {p}.",
     "en": "Done — your sub-agent will run on {p} from your next mission.",
     "es": "Listo — tu sub-agente usará {p} desde tu próxima misión.",
+    "pt": "Pronto — seu sub-agente vai usar {p} a partir da próxima missão.",
 }
 # Honest spoken failure phrases for a deterministic subagent switch that the
 # validated apply_provider_switch refused (missing credential / unknown). Never
@@ -1838,11 +1863,13 @@ _SUBAGENT_SWITCH_FAIL: dict[str, dict[str, str]] = {
         "de": "{p} ist nicht verbunden — richte es zuerst ein, dann stelle ich um.",
         "en": "{p} isn't connected — set it up first, then I'll switch.",
         "es": "{p} no está conectado — configúralo primero y luego cambio.",
+        "pt": "{p} não está conectado — configure primeiro, depois eu troco.",
     },
     "other": {
         "de": "Das konnte ich nicht auf {p} umstellen.",
         "en": "I couldn't switch the sub-agent to {p}.",
         "es": "No pude cambiar el sub-agente a {p}.",
+        "pt": "Não consegui trocar o sub-agente para {p}.",
     },
 }
 
@@ -1861,22 +1888,26 @@ _PROVIDER_SWITCH_CONFIRM: dict[str, str] = {
     "de": "Erledigt — dein Haupt-Brain läuft jetzt auf {p}.",
     "en": "Done — your main brain now runs on {p}.",
     "es": "Listo — tu cerebro principal ahora usa {p}.",
+    "pt": "Pronto — seu cérebro principal agora usa {p}.",
 }
 _PROVIDER_SWITCH_FAIL: dict[str, dict[str, str]] = {
     "missing_credential": {
         "de": "{p} ist nicht eingerichtet — hinterlege zuerst den Schlüssel, dann stelle ich um.",
         "en": "{p} isn't set up — add its key first, then I'll switch.",
         "es": "{p} no está configurado — añade su clave primero y luego cambio.",
+        "pt": "{p} não está configurado — adicione a chave primeiro, depois eu troco.",
     },
     "subagent_only": {
         "de": "{p} geht nur als Sub-Agent, nicht als Haupt-Brain.",
         "en": "{p} only works as a sub-agent, not as the main brain.",
         "es": "{p} solo funciona como sub-agente, no como cerebro principal.",
+        "pt": "{p} só funciona como sub-agente, não como cérebro principal.",
     },
     "other": {
         "de": "Den Haupt-Brain konnte ich nicht auf {p} umstellen.",
         "en": "I couldn't switch the main brain to {p}.",
         "es": "No pude cambiar el cerebro principal a {p}.",
+        "pt": "Não consegui trocar o cérebro principal para {p}.",
     },
 }
 
@@ -1894,11 +1925,13 @@ _CANCEL_CONFIRM: dict[str, str] = {
     "de": "Erledigt — {n} laufende Aufgabe(n) gestoppt.",
     "en": "Done — stopped {n} running task(s).",
     "es": "Listo — detuve {n} tarea(s) en curso.",
+    "pt": "Pronto — parei {n} tarefa(s) em andamento.",
 }
 _CANCEL_NONE: dict[str, str] = {
     "de": "Es lief gerade nichts, das ich stoppen könnte.",
     "en": "Nothing was running to stop.",
     "es": "No había nada en curso que detener.",
+    "pt": "Não havia nada em andamento para parar.",
 }
 
 # Thinking-depth override — the voice_command_gate "depth_deep"/"depth_fast"
@@ -1908,11 +1941,13 @@ _DEPTH_CONFIRM: dict[str, dict[str, str]] = {
         "de": "Alles klar — ich denke ab jetzt gründlicher.",
         "en": "Got it — I'll think more deeply from now on.",
         "es": "Entendido — pensaré más a fondo a partir de ahora.",
+        "pt": "Entendi — vou pensar com mais profundidade a partir de agora.",
     },
     "fast": {
         "de": "Alles klar — ich denke ab jetzt schneller.",
         "en": "Got it — I'll think faster from now on.",
         "es": "Entendido — pensaré más rápido a partir de ahora.",
+        "pt": "Entendi — vou pensar mais rápido a partir de agora.",
     },
 }
 
@@ -2027,6 +2062,14 @@ _PROVIDER_DOWN_PHRASES: dict[str, tuple[str, ...]] = {
         ),
         "No puedo responder ahora mismo: la conexión con mi modelo está fallando. Dame un segundo.",
     ),
+    "pt": (
+        "Desculpe, não consigo acessar meu modelo de linguagem agora. "
+        "Um momento, por favor.",
+        "Infelizmente meu modelo de linguagem está indisponível no momento. "
+        "Vou tentar de novo em instantes.",
+        "Não consigo responder agora — minha conexão com o modelo está "
+        "falhando. Me dá um segundo.",
+    ),
 }
 
 
@@ -2054,6 +2097,11 @@ _PROVIDER_DOWN_CAUSE_PHRASES: dict[str, dict[str, str]] = {
             "para mi modelo de lenguaje. Abre las claves de API en la barra "
             "lateral y añade una, y podré continuar enseguida."
         ),
+        "pt": (
+            "Desculpe — não há nenhuma chave de API configurada para o "
+            "meu modelo de linguagem. Abra as chaves de API na barra "
+            "lateral e adicione uma, e eu continuo na hora."
+        ),
     },
     "bad_key": {
         "de": (
@@ -2069,6 +2117,11 @@ _PROVIDER_DOWN_CAUSE_PHRASES: dict[str, dict[str, str]] = {
             "Lo siento: mi clave de API almacenada está siendo rechazada; "
             "parece inválida o caducada. Sustitúyela en las claves de API "
             "de la barra lateral."
+        ),
+        "pt": (
+            "Desculpe — minha chave de API está sendo recusada; parece "
+            "inválida ou expirada. Substitua nas chaves de API da barra "
+            "lateral."
         ),
     },
     "account_blocked": {
@@ -2087,6 +2140,11 @@ _PROVIDER_DOWN_CAUSE_PHRASES: dict[str, dict[str, str]] = {
             "ahora mismo; probablemente se agotó el crédito o se alcanzó un "
             "límite. Revisa la cuenta del proveedor, por favor."
         ),
+        "pt": (
+            "Desculpe — a conta do meu modelo de linguagem está bloqueada "
+            "agora, provavelmente o crédito acabou ou algum limite foi "
+            "atingido. Dê uma olhada na conta do provedor."
+        ),
     },
     "rate_limit": {
         "de": (
@@ -2102,6 +2160,10 @@ _PROVIDER_DOWN_CAUSE_PHRASES: dict[str, dict[str, str]] = {
             "Lo siento: mi proveedor me está limitando por demasiadas "
             "solicitudes. Espera un momento y vuelve a preguntarme."
         ),
+        "pt": (
+            "Desculpe — meu provedor está me limitando por excesso de "
+            "solicitações. Espere um instante e pergunte de novo."
+        ),
     },
     "invalid_model": {
         "de": (
@@ -2115,6 +2177,10 @@ _PROVIDER_DOWN_CAUSE_PHRASES: dict[str, dict[str, str]] = {
         "es": (
             "Lo siento: el modelo configurado no es aceptado por el "
             "proveedor. Revisa la selección de modelo en los ajustes."
+        ),
+        "pt": (
+            "Desculpe — o modelo configurado não é aceito pelo provedor. "
+            "Verifique a seleção de modelo nas configurações."
         ),
     },
     "unreachable": {
@@ -2131,6 +2197,11 @@ _PROVIDER_DOWN_CAUSE_PHRASES: dict[str, dict[str, str]] = {
             "Lo siento: no puedo comunicarme con mi proveedor ahora mismo; "
             "probablemente sea un problema de red o del proveedor. Inténtalo "
             "de nuevo en un momento."
+        ),
+        "pt": (
+            "Desculpe — não consigo falar com meu provedor agora, "
+            "provavelmente um problema de rede ou do provedor. Tente de "
+            "novo daqui a pouco."
         ),
     },
 }
@@ -2216,6 +2287,8 @@ _MID_ANSWER_ERROR_PHRASES: dict[str, str] = {
         "Ejecuté los pasos, pero algo falló al redactar la respuesta. "
         "Vuelve a preguntarme en un momento."
     ),
+    "pt": "Executei os passos, mas algo deu errado ao redigir a resposta. "
+        "Pergunte de novo daqui a pouco.",
 }
 
 
@@ -11459,6 +11532,7 @@ _ACTION_FAILED_PHRASES: dict[str, str] = {
     ),
     "en": "I recognized the action but couldn't execute it.",
     "es": "Reconocí la acción, pero no pude ejecutarla.",
+    "pt": "Reconheci a ação, mas não consegui executá-la.",
 }
 
 # DIRECT local-action acknowledgement — see BrainManager._localize_direct_ack.
@@ -11474,6 +11548,7 @@ _OPEN_APP_ACK_PREFIX: dict[str, str] = {
     "de": "Gestartet:",  # i18n-allow: spoken German TTS acknowledgement
     "en": "Opened:",
     "es": "Abierto:",
+    "pt": "Aberto:",
 }
 
 
@@ -11642,17 +11717,31 @@ def _keyless_provider_is_rescued_by_oauth(provider_name: str) -> bool:
     """True when a keyless provider must NOT be dead-listed at the pre-boot key
     check because it authenticates via an OAuth login ON DISK, not an API key.
 
-    The subscription-CLI brains (codex over the ChatGPT login at ``~/.codex/auth.json``)
+    The subscription-CLI brains (codex over the ChatGPT login at ``~/.codex/auth.json``,
+    claude-cli over a Claude plan login)
     carry no entry in ``PROVIDER_SECRET_CANDIDATES``, so a ChatGPT-only user would
     otherwise see ``codex`` pushed into ``_dead_providers`` → empty chain → every
     chat AND voice turn bricks with the provider-down apology. The OAuth login IS a
     usable credential. Open-source single-provider mandate (AP-22). Any import/probe
     failure is treated as "not rescued" (fail-safe → dead-list).
+
+    ``claude-cli`` joined the sibling set later and was never added here, so a
+    Claude-Max-only user hit exactly the failure this function exists to prevent.
+    Keep this dispatch in step with the subscription brains in
+    ``pyproject.toml``'s ``jarvis.brain`` entry points.
     """
     if provider_name == "codex":
         try:
             from jarvis.plugins.brain.codex import _codex_oauth_connected
             return bool(_codex_oauth_connected())
+        except Exception:  # noqa: BLE001
+            return False
+    if provider_name == "claude-cli":
+        try:
+            from jarvis.plugins.brain.claude_cli import (
+                _claude_subscription_connected,
+            )
+            return bool(_claude_subscription_connected())
         except Exception:  # noqa: BLE001
             return False
     return False

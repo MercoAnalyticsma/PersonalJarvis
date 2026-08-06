@@ -105,10 +105,17 @@ class TestCauseAwareProviderDownPhrase:
     )
 
     def test_every_cause_covers_every_supported_language(self) -> None:
-        from jarvis.brain.manager import _PROVIDER_DOWN_CAUSE_PHRASES
+        # Derived from SUPPORTED_REPLY_LANGUAGES, never a literal set: pinning
+        # {"de","en","es"} made this test fail the moment a fourth language was
+        # added, so it argued AGAINST covering the new language instead of for it.
+        from jarvis.brain.manager import (
+            _PROVIDER_DOWN_CAUSE_PHRASES,
+            SUPPORTED_REPLY_LANGUAGES,
+        )
 
+        expected = {c for c in SUPPORTED_REPLY_LANGUAGES if c != "auto"}
         for cause, table in _PROVIDER_DOWN_CAUSE_PHRASES.items():
-            assert set(table) == {"de", "en", "es"}, cause
+            assert set(table) == expected, cause
 
     def test_cause_phrases_are_voice_safe(self) -> None:
         from jarvis.brain.manager import _PROVIDER_DOWN_CAUSE_PHRASES

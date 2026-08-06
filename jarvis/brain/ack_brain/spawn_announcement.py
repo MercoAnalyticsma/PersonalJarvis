@@ -247,6 +247,23 @@ _FALLBACK_SPAWN: dict[str, tuple[str, ...]] = {
         "He puesto un {agent} con este tema más grande; volverá con algo sólido.",
         "Un {agent} ya trabaja en ello. Hay más detrás, así que tardará un momentito.",
     ),
+    "pt": (
+        "Deixa comigo. Iniciei um {agent} para esta tarefa maior; ele "
+        "avisa quando terminar.",
+        "Entendido. Um {agent} está analisando isso direito, o que pode "
+        "levar um momento.",
+        "Certo, isso precisa de uma investigação de verdade. Um {agent} "
+        "já está cuidando disso em segundo plano.",
+        "Um {agent} assumiu isso. É uma tarefa mais densa, então dá um "
+        "tempo a ele.",
+        "Pode considerar em andamento. Um {agent} ficou com esse trabalho "
+        "mais elaborado.",
+        "Claro. Um {agent} já está se aprofundando; fazer isso direito "
+        "leva um pouco de tempo.",
+        "Coloquei um {agent} no trabalho maior. Ele volta com algo sólido.",
+        "Um {agent} está trabalhando nisso agora. Há mais coisa por trás, "
+        "então vai levar um instante.",
+    ),
 }
 
 _FALLBACK_ALREADY_RUNNING: dict[str, tuple[str, ...]] = {
@@ -267,6 +284,12 @@ _FALLBACK_ALREADY_RUNNING: dict[str, tuple[str, ...]] = {
         "El {agent} ya tiene esa tarea, un momento.",
         "Un {agent} sigue trabajando en ello, casi está.",
         "Paciencia, esa tarea ya está con un {agent}.",
+    ),
+    "pt": (
+        "Um {agent} já está nisso; o trabalho continua em andamento.",
+        "O {agent} já está com essa tarefa, um momento.",
+        "Um {agent} ainda está trabalhando nessa, está quase.",
+        "Calma, essa tarefa já está com um {agent}.",
     ),
 }
 
@@ -304,6 +327,15 @@ STILL_RUNNING_PHRASES: dict[str, tuple[str, ...]] = {
         "Aún no he terminado: prefiero darte algo en condiciones que algo a medias.",
         "Todavía trabajando en ello. Vuelvo contigo enseguida.",
         "Ya casi; estoy juntando las piezas para ti.",
+    ),
+    "pt": (
+        "Ainda estou na tarefa maior. Em um momento eu tenho algo sólido "
+        "para você.",
+        "Essa aqui precisa de um pouco mais; sigo nela em segundo plano.",
+        "Ainda não terminei. Prefiro te dar algo bem feito a algo pela "
+        "metade.",
+        "Continuo trabalhando nisso. Volto para você daqui a pouco.",
+        "Quase lá, só juntando as peças para você.",
     ),
 }
 
@@ -365,8 +397,8 @@ def _resolve_language(explicit: str | None, utterance: str) -> str:
     live source on the voice path); otherwise the utterance heuristic decides,
     and an inconclusive detection falls back to the shared ``DEFAULT_LOCALE``
     (honesty-over-guessing, never a per-layer hardcoded default). Only 'de'/'en'
-    have a native LLM persona (see ``_PERSONA_LANGS``); 'es' is served from the
-    curated fallback pool.
+    have a native LLM persona (see ``_PERSONA_LANGS``); 'es' and 'pt' are served
+    from the curated fallback pool.
     """
     if explicit:
         low = str(explicit).strip().lower()
@@ -376,8 +408,13 @@ def _resolve_language(explicit: str | None, utterance: str) -> str:
             return "es"
         if low.startswith("de"):
             return "de"
+        # "pt" / "pt-BR" / "pt_br" — without this branch an explicit Portuguese
+        # pin fell through to the utterance heuristic and the pt phrase pool
+        # below was unreachable.
+        if low.startswith("pt"):
+            return "pt"
     detected = _detect_language(utterance or "")
-    return detected if detected in ("de", "en", "es") else DEFAULT_LOCALE
+    return detected if detected in ("de", "en", "es", "pt") else DEFAULT_LOCALE
 
 
 def _trim_to_sentences(text: str, max_words: int) -> str | None:
