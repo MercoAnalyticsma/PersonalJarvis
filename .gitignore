@@ -56,6 +56,12 @@ build/
 # manual clone or a dev tree must not look like a managed install (else the
 # in-app updater could git-reset --hard it). See jarvis/ui/web/update_routes.py.
 .jarvis-managed-install
+# ...and any suffixed variant of it. Disabling the marker by RENAMING it is the
+# supported way to turn a managed install into a dev checkout, and the obvious
+# names (".disabled", ".bak", ".disabled-for-dev") all escaped the bare pattern
+# above — the renamed file showed up as untracked and was swept into a commit,
+# publishing the local install_path (a private filesystem location) with it.
+.jarvis-managed-install.*
 # Atomic in-app update handoff/result files. They are local lifecycle state and
 # must never make a source checkout look like an update is pending.
 .jarvis-update-pending.json
