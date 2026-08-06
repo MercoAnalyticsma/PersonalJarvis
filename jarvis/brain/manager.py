@@ -9115,6 +9115,18 @@ class BrainManager:
         else:
             if fast:
                 chain.append((active, fast))
+        if not any(entry[0] == active for entry in chain):
+            # A subscription-CLI brain (claude-cli, codex, antigravity) carries
+            # NO model id by design: the plan login picks the model and
+            # get_tier_default_model() has no default to offer for it. Requiring
+            # one here dropped the user's OWN active provider from its own
+            # chain — and with every keyed provider dead-listed for want of a
+            # key, the chain came out EMPTY, so a healthy Claude-Max install was
+            # told "no API key is set" on every single turn. Gate on capability,
+            # never on a model id (AP-21); never brick a single-provider install
+            # (AP-22). A None model is exactly what the CLI adapters expect —
+            # they only pass --model when one is actually configured.
+            chain.append((active, None))
 
         # 2. Explicit tier fallbacks from jarvis.toml. These must run before
         # generic cross-provider probing so runtime matches healthcheck order.
